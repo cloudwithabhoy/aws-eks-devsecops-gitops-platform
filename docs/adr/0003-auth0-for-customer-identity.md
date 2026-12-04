@@ -1,6 +1,6 @@
 # ADR-0003: Auth0 for customer identity
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0004](0004-single-always-on-production-environment.md) on 2026-12-04 (application type, tenants, token forwarding)
 - **Date:** 2026-10-14
 
 ## Context
@@ -22,11 +22,12 @@ The project's rule is open-source and free tools only, so adopting any SaaS need
 
 Option 4: **Auth0 is the customer identity provider from day one.** There is no `auth-service`.
 
-- Browser login uses Universal Login with Authorization Code + PKCE, through the Auth0 Next.js SDK.
-- APIs accept Auth0 access tokens (RS256) for the LedgerPay API audience. They're validated at the Istio gateway (`RequestAuthentication` + `AuthorizationPolicy`) **and** in each service, for defense in depth and so local development works without Istio.
-- Services identify users by the token's `sub` claim and never see passwords.
+- Browser login uses Universal Login with Authorization Code + PKCE through the Auth0 Next.js SDK v4. `web-app` is a **backend-for-frontend**: an Auth0 *Regular Web Application* (confidential client). Tokens stay on the Next.js server; the browser holds only an encrypted httpOnly session cookie. Refresh tokens rotate. *(Amended by ADR-0004; this was a SPA application before.)*
+- APIs accept Auth0 access tokens (RS256) for the LedgerPay API audience. They're validated at the Istio gateway (`RequestAuthentication` pinning issuer and audience + `AuthorizationPolicy`) **and** in each service, for defense in depth and so local development works without Istio. The gateway forwards the original `Authorization` header (`forwardOriginalToken: true`); without it Istio strips the token and the services' own check fails.
+- Services identify users only by the verified token's `sub` claim, never by a header set upstream, and never see passwords.
 - Service-to-service calls use Istio mTLS identities, not Auth0 tokens, so internal traffic doesn't depend on Auth0.
-- The tenant (API, application, connections, MFA policy, branding) is code, via the Auth0 Terraform provider under `infra/`. Its management credentials live in AWS Secrets Manager and CI reads them through its OIDC role.
+- **Two tenants:** `ledgerpay-prod`, and `ledgerpay-dev` for laptops and CI tests only, each with its own audience, so a test token is never valid in production. The password-grant test client exists only in `ledgerpay-dev`, for an MFA-exempt test user.
+- The tenants (API, application, connections, MFA policy, branding) are code, via the Auth0 Terraform provider under `infra/`. Management credentials live in AWS Secrets Manager outside the `ledgerpay/*` prefix that the cluster can read; Terraform reads them through the owner's SSO session or the infra CI role. Terraform state holds client secrets, so the state bucket is encrypted and private.
 - Auth0 is the **only** SaaS exception to the open-source rule. It uses the free plan, so the cost is $0.
 
 ## Consequences

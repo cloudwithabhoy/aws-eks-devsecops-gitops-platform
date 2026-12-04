@@ -167,7 +167,7 @@ flowchart LR
   - Default region `ap-south-1`
   - Each step documented as a runbook
 - **Acceptance criteria:**
-  - [ ] `aws sts get-caller-identity` works through SSO, and no IAM user access keys exist
+  - [x] `aws sts get-caller-identity` works through SSO, and no IAM user access keys exist
 - **Depends on:** —
 - **Runs on:** AWS console ($0)
 - **Output:** `docs/runbooks/aws-account-baseline.md`
