@@ -1,6 +1,6 @@
 # ADR-0002: Cost model: ephemeral clusters
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0004](0004-single-always-on-production-environment.md) on 2026-12-04
 - **Date:** 2026-10-13
 
 ## Context

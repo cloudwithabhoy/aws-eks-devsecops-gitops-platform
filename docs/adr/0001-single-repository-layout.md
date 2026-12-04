@@ -36,7 +36,7 @@ Option 3. One public repo, `aws-eks-devsecops-gitops-platform`, with these top-l
 | `services/<svc>/` | Per-service repos | Path-filtered CI; only that service builds |
 | `.github/workflows/service-ci.yml` | Shared `ci-workflows` repo | One reusable workflow; services call it, so security gates can't be skipped per service |
 | `infra/modules/` | Terraform modules repo | Released with prefixed tags (`modules/vpc/v1.2.0`) |
-| `infra/live/` | Terragrunt live repo | Pins modules with `?ref=<tag>`, so infra changes are promoted dev → staging → prod |
+| `infra/live/` | Terragrunt live repo | Pins modules with `?ref=<tag>`, so a module change reaches production only through a reviewed version bump |
 | `charts/ledgerpay-lib/` | Helm charts repo | Versioned chart pushed to ECR as an OCI artifact |
 | `gitops/` | GitOps repo | Argo CD watches only this path; CI writes only via PRs here |
 
@@ -45,7 +45,7 @@ Supporting controls:
 - **IAM isolation:** each workflow assumes its own AWS role via GitHub OIDC. The trust policy is scoped by `job_workflow_ref` and the GitHub Environment, so service CI can push to ECR but can't run Terraform.
 - **Ownership:** CODEOWNERS per directory, branch rules on `main`, required checks.
 - **No CI loops:** the bot's image-bump PRs touch only `gitops/apps/`, which no service workflow watches.
-- **Promotion:** the same image digest moves dev → staging → prod through reviewed PRs, using GitHub Environments with required reviewers. Images are never rebuilt per environment.
+- **Release:** the bot PR moves the signed image digest into `gitops/apps/<svc>/`, and a code-owner approval releases it. Images are never rebuilt after signing. *(Amended by [ADR-0004](0004-single-always-on-production-environment.md): one production environment, no promotion between environments.)*
 
 ## Consequences
 
