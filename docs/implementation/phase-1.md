@@ -424,3 +424,55 @@ On GitHub:
 - **Q: Your pipeline passed yesterday and fails today with no code change. Why?** New CVEs were published against an unchanged image. Pin by digest for reproducibility, re-scan every build, and let Renovate keep pins fresh.
 - **Q: How would you handle an emergency when CI is down?** A documented break-glass: disable the ruleset (never add a bypass actor), make the minimum fix, re-enable at once, and record it.
 - **Q: How did you know the ruleset worked?** I tried to break it: a direct push, a force-push and a PR with a failing check. The first attempt showed it was targeting nothing.
+
+---
+
+## P1-08: AWS account baseline
+
+**Date:** 2026-12-04 · **PR:** this PR (runbook only; the work itself is console settings)
+
+### What I built
+- Root user: MFA on, no access keys, IAM access to Billing activated (needed for Budgets in P1-09)
+- IAM Identity Center **organization instance** in `ap-south-1`; admin user `Abhoy_devops` with MFA, permission set `AdministratorAccess`
+- CLI profile `abhoy-devops` (SSO, default region `ap-south-1`)
+- Deleted the account's only IAM access key (user `Abhoy2`, created 2025-08, never used)
+- `docs/runbooks/aws-account-baseline.md`: every setting with its reason, the verify commands, and what to do when a key turns up
+
+### How
+1. Root: MFA, checked access keys, activated IAM billing access
+2. Identity Center: organization instance, MFA every sign-in, admin user, `AdministratorAccess` permission set assigned to the account
+3. `aws configure sso` → profile `abhoy-devops` → `aws sso login`
+4. Ran the checks in runbook section 5. They found an active IAM user key, so I deleted it and ran the checks again
+
+### Why these choices
+- **Identity Center over IAM users:** credentials are temporary (hours, not forever), MFA guards the session, and there's one place to remove a person's access. IAM users with keys are the classic way accounts leak.
+- **Organization instance:** permission sets and account assignments need it, and it's ready for separate `staging`/`prod` accounts later without changing how I sign in.
+- **`AdministratorAccess` for the human:** a solo admin needs broad rights. The risk is handled by short sessions + MFA. Least privilege is applied where it matters most, on machine roles (CI in P1-09, pods in Phase 2).
+- **No account ID or start URL in the repo:** neither is a secret, but publishing them only helps someone mapping the account.
+- **Manual, not Terraform:** root MFA and the first Identity Center admin can't be created by Terraform without credentials that this task exists to avoid. Everything from P1-09 on is code.
+
+### Problems I hit and how I fixed them
+- **The old CLI profile pointed at a different Identity Center.** `~/.aws/config` had a profile `abhoy` with an expired token and a different start URL. The working one is `abhoy-devops`; the runbook names it so I don't mix them up again.
+- **A forgotten admin access key.** `list-access-keys` showed user `Abhoy2` (group `Admin`) with an **Active** key from 2025-08. `get-access-key-last-used` returned `N/A` (never used), so it was safe to delete with no migration.
+- **The first delete didn't take.** After deleting it in the console, the CLI still listed the key as Active in this account. Deleting with `aws iam delete-access-key … --profile abhoy-devops` worked. Lesson: with several AWS accounts, use a profile that names the account, or check the account ID in the console before changing anything. And re-check, never assume.
+<!-- TODO(owner): confirm none of the static-key profiles in ~/.aws/credentials (default, ecom, reverflow, reverside-staging) belong to this account -->
+
+### How I verified it
+- [x] `aws sts get-caller-identity --profile abhoy-devops` → `assumed-role/AWSReservedSSO_AdministratorAccess_…/Abhoy_devops`
+- [x] `get-account-summary`: `AccountMFAEnabled = 1`, `AccountAccessKeysPresent = 0`
+- [x] Access-key loop over all IAM users: no keys (only `Abhoy2`, with none)
+- [x] `sso-admin list-instances`: one ACTIVE instance owned by this account, which is also the Organizations management account
+
+### Concepts I learned
+- Root vs IAM users vs Identity Center users, and why root keys can't be limited by any policy
+- Identity Center: organization vs account instance, permission sets (become `AWSReservedSSO_*` roles), account assignments
+- How `aws sso login` works: device-code flow → cached SSO token → short-lived role credentials per profile
+- `get-access-key-last-used` as the safe first step before deleting a key
+
+### Questions this answers
+- **Q: How do humans access your AWS account?** IAM Identity Center with MFA every sign-in, short-lived role credentials via `aws sso login`. There are no IAM user keys.
+- **Q: What did you do to the root user?** MFA on, no access keys, used only for the few root-only tasks. It's the break-glass path.
+- **Q: Isn't `AdministratorAccess` too broad?** For a solo admin, it's limited by time and MFA. Least privilege goes on machine identities: CI can only push to ECR or run Terraform, and each pod gets only what it needs.
+- **Q: You found an old access key. How did you decide it was safe to delete?** `get-access-key-last-used` showed it had never been used. If it had been used, I'd move the caller to SSO/OIDC first, deactivate, wait, then delete.
+- **Q: How do you know there are no long-lived keys?** I don't assume it; the runbook has a check that lists every IAM user's keys and the root key count, and I run it after every account change.
+- **Q: Why not Terraform this?** Chicken-and-egg: Terraform needs credentials, and this task sets up the safe way to get them. From P1-09 on, everything is code.
